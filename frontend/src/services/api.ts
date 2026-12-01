@@ -22,6 +22,7 @@ const API_URL = import.meta.env.VITE_API_URL || '/api'
 const USE_DEMO = import.meta.env.VITE_USE_MOCKS === 'true'
 const SESSION_KEY = 'bolsa-session-id'
 const SESSION_NOTICE_KEY = 'bolsa-session-expired'
+
 const wait = (ms = 260) => new Promise((resolve) => setTimeout(resolve, ms))
 const normalizeEmail = (email: string) => email.trim().toLowerCase()
 const isUasEmail = (email: string) =>

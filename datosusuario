@@ -1,0 +1,218 @@
+
+#!/bin/bash
+set -Eeuo pipefail
+umask 077
+
+# ==========================================
+# CONFIGURACION GENERAL
+# ==========================================
+
+AWS_REGION="us-east-1"
+APP_DIR="/opt/bolsapracticas"
+IMAGE_TAG="v2.0"
+
+COMPOSE_S3="s3://bolsa-practicas-los-ingenieritos/bootstrap/docker-compose-v2.39.4-linux-x86_64"
+SSM_PARAMETER="/bolsapracticas/prod/env"
+
+echo "=== Iniciando BolsaPracticas ==="
+
+# ==========================================
+# 1. INSTALAR DOCKER
+# ==========================================
+
+sudo dnf update -y
+sudo dnf install -y docker
+
+sudo systemctl enable --now docker
+sudo usermod -aG docker ec2-user
+
+docker --version
+
+# ==========================================
+# 2. INSTALAR DOCKER COMPOSE DESDE S3
+# ==========================================
+
+sudo mkdir -p /usr/local/lib/docker/cli-plugins
+
+aws s3 cp \
+  "$COMPOSE_S3" \
+  /usr/local/lib/docker/cli-plugins/docker-compose \
+  --region "$AWS_REGION"
+
+chmod 755 /usr/local/lib/docker/cli-plugins/docker-compose
+
+docker compose version
+
+# ==========================================
+# 3. CREAR DIRECTORIO DEL PROYECTO
+# ==========================================
+
+sudo mkdir -p "$APP_DIR"
+cd "$APP_DIR"
+
+# ==========================================
+# 4. RECUPERAR VARIABLES DESDE SSM
+# ==========================================
+
+aws ssm get-parameter \
+  --name "$SSM_PARAMETER" \
+  --with-decryption \
+  --region "$AWS_REGION" \
+  --query "Parameter.Value" \
+  --output text > .env.prod
+
+chmod 600 .env.prod
+
+# ==========================================
+# 5. CONFIGURAR ECR
+# ==========================================
+
+ACCOUNT_ID=$(aws sts get-caller-identity \
+  --region "$AWS_REGION" \
+  --query Account \
+  --output text)
+
+REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+printf '\nECR_REGISTRY=%s\n' "$REGISTRY" >> .env.prod
+printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env.prod
+
+# ==========================================
+# 6. CREAR DOCKER COMPOSE
+# ==========================================
+
+cat << 'EOF' > compose.prod.yaml
+name: bolsa-practicas
+
+x-api-environment: &api-environment
+  DATABASE_URL: ${DATABASE_URL:?Falta DATABASE_URL}
+  JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
+
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: '3000'
+  TRUST_PROXY: '1'
+
+  FRONTEND_URL: ${FRONTEND_URL:?Falta FRONTEND_URL}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  STORAGE_LOCAL_DIR: storage
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-}
+
+  EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
+  EMAIL_PORT: ${EMAIL_PORT:-465}
+  EMAIL_USER: ${EMAIL_USER:-}
+  EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
+
+  ALLOW_DEMO_SEED: 'false'
+  SERVE_FRONTEND: 'false'
+
+services:
+
+  backend:
+    image: ${ECR_REGISTRY}/bolsapracticas-backend:${IMAGE_TAG}
+    environment: *api-environment
+    expose:
+      - '3000'
+    volumes:
+      - uploaded_files:/app/backend/storage
+    restart: unless-stopped
+
+  frontend:
+    image: ${ECR_REGISTRY}/bolsapracticas-frontend:${IMAGE_TAG}
+    ports:
+      - '8080:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  uploaded_files:
+
+EOF
+
+# ==========================================
+# 7. VALIDAR CONFIGURACION
+# ==========================================
+
+docker compose \
+  --env-file .env.prod \
+  -f compose.prod.yaml \
+  config --quiet
+
+echo "Docker Compose validado"
+
+# ==========================================
+# 8. AUTENTICARSE EN ECR
+# ==========================================
+
+aws ecr get-login-password \
+  --region "$AWS_REGION" \
+  | docker login \
+      --username AWS \
+      --password-stdin "$REGISTRY"
+
+echo "Autenticacion ECR correcta"
+
+# ==========================================
+# 9. DESCARGAR IMAGENES
+# ==========================================
+
+docker compose \
+  --env-file .env.prod \
+  -f compose.prod.yaml \
+  pull backend frontend
+
+echo "Imagenes descargadas"
+
+# ==========================================
+# 10. INICIAR CONTENEDORES
+# ==========================================
+
+docker compose \
+  --env-file .env.prod \
+  -f compose.prod.yaml \
+  up -d backend frontend
+
+# ==========================================
+# 11. VERIFICAR CONTENEDORES
+# ==========================================
+
+docker compose \
+  --env-file .env.prod \
+  -f compose.prod.yaml \
+  ps
+
+# ==========================================
+# 12. COMPROBAR APLICACION
+# ==========================================
+
+echo "Verificando BolsaPracticas..."
+
+for i in $(seq 1 30); do
+
+  if curl -fsS \
+    http://127.0.0.1:8080/healthz >/dev/null \
+    && curl -fsS \
+    http://127.0.0.1:8080/api/health >/dev/null; then
+
+    echo "BolsaPracticas funcionando correctamente"
+    exit 0
+  fi
+
+  echo "Esperando servicios: intento $i"
+  sleep 5
+
+done
+
+echo "ERROR: BolsaPracticas no responde"
+
+docker compose \
+  --env-file .env.prod \
+  -f compose.prod.yaml \
+  ps
+
+exit 1

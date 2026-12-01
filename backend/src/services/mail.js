@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+
 export function renderCompanyApprovalEmail(message) {
   const {
     to,
@@ -16,6 +17,7 @@ export function renderCompanyApprovalEmail(message) {
     expired: 'Tu convenio con la UAS ya venció.',
     upcoming: 'Tu convenio con la UAS aún no inicia.',
   }
+
   const period =
     agreementStartDate && agreementEndDate
       ? `\nFecha inicial: ${agreementStartDate}\nFecha final: ${agreementEndDate}\n`
@@ -30,6 +32,7 @@ export function renderCompanyApprovalEmail(message) {
     text: `Hola, ${companyName}.\n\nTu cuenta empresarial ha sido aceptada. Ya puedes acceder al panel y administrar tus convocatorias.\n\n${states[status]}${period}${guidance}\nInformación del convenio al ${referenceDate} (${timezone}).\n\nInicia sesión: ${loginUrl}`,
   }
 }
+
 export function createMailer(config) {
   const transport = nodemailer.createTransport({
     host: config.emailHost,
@@ -52,6 +55,7 @@ export function createMailer(config) {
         from: { name: 'Bolsa Prácticas', address: config.emailUser },
       })
     },
+
     async sendVerification({ to, url }) {
       if (!config.emailUser || !config.emailPassword)
         throw new Error('SMTP_NOT_CONFIGURED')

@@ -1,0 +1,219 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Infraestructura de red para la practica 12
+
+Parameters:
+  Proyecto:
+    Type: String
+    Default: bolsapracticas
+
+  Ambiente:
+    Type: String
+    Default: dev
+
+  Equipo:
+    Type: String
+    Default: los-ingenieritos
+
+  VPCCidr:
+    Type: String
+    Default: 10.9.0.0/16
+
+  SubredACidr:
+    Type: String
+    Default: 10.9.1.0/24
+
+  SubredBCidr:
+    Type: String
+    Default: 10.9.2.0/24
+
+  SubredCCidr:
+    Type: String
+    Default: 10.9.3.0/24
+
+  SubredDCidr:
+    Type: String
+    Default: 10.9.4.0/24
+
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VPCCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-vpc
+        - Key: Proyecto
+          Value: !Ref Proyecto
+        - Key: Ambiente
+          Value: !Ref Ambiente
+        - Key: Equipo
+          Value: !Ref Equipo
+        - Key: Version
+          Value: '1'
+
+  SubredA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref SubredACidr
+      MapPublicIpOnLaunch: true
+      AvailabilityZone:
+        Fn::Select:
+          - 0
+          - Fn::GetAZs: ''
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-public-a
+        - Key: Proyecto
+          Value: !Ref Proyecto
+        - Key: Ambiente
+          Value: !Ref Ambiente
+        - Key: Equipo
+          Value: !Ref Equipo
+        - Key: Version
+          Value: '1'
+
+  SubredB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref SubredBCidr
+      MapPublicIpOnLaunch: true
+      AvailabilityZone:
+        Fn::Select:
+          - 1
+          - Fn::GetAZs: ''
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-public-b
+        - Key: Proyecto
+          Value: !Ref Proyecto
+        - Key: Ambiente
+          Value: !Ref Ambiente
+        - Key: Equipo
+          Value: !Ref Equipo
+        - Key: Version
+          Value: '1'
+
+  SubredC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref SubredCCidr
+      MapPublicIpOnLaunch: false
+      AvailabilityZone:
+        Fn::Select:
+          - 0
+          - Fn::GetAZs: ''
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-private-c
+        - Key: Proyecto
+          Value: !Ref Proyecto
+        - Key: Ambiente
+          Value: !Ref Ambiente
+        - Key: Equipo
+          Value: !Ref Equipo
+        - Key: Version
+          Value: '1'
+
+  SubredD:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref SubredDCidr
+      MapPublicIpOnLaunch: false
+      AvailabilityZone:
+        Fn::Select:
+          - 1
+          - Fn::GetAZs: ''
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-private-d
+        - Key: Proyecto
+          Value: !Ref Proyecto
+        - Key: Ambiente
+          Value: !Ref Ambiente
+        - Key: Equipo
+          Value: !Ref Equipo
+        - Key: Version
+          Value: '1'
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-igw
+
+  ConexionInternet:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  TablaRutasPublicas:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-rt-publica
+
+  RutaInternet:
+    Type: AWS::EC2::Route
+    DependsOn: ConexionInternet
+    Properties:
+      RouteTableId: !Ref TablaRutasPublicas
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  AsociacionPublicaA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubredA
+      RouteTableId: !Ref TablaRutasPublicas
+
+  AsociacionPublicaB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubredB
+      RouteTableId: !Ref TablaRutasPublicas
+
+  TablaRutasPrivadas:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: bolsapracticas-p12-rt-privada
+
+  AsociacionPrivadaC:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubredC
+      RouteTableId: !Ref TablaRutasPrivadas
+
+  AsociacionPrivadaD:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubredD
+      RouteTableId: !Ref TablaRutasPrivadas
+
+Outputs:
+  VPCId:
+    Value: !Ref VPC
+
+  SubredAId:
+    Value: !Ref SubredA
+
+  SubredBId:
+    Value: !Ref SubredB
+
+  SubredCId:
+    Value: !Ref SubredC
+
+  SubredDId:
+    Value: !Ref SubredD

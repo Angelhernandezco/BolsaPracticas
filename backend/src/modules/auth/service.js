@@ -6,6 +6,7 @@ import { userInclude } from '../../lib/serializers.js'
 import { registrationSchema, loginSchema, isUasEmail } from './schemas.js'
 export function createAuthService(ctx) {
   const { prisma, config, clock } = ctx
+
   return {
     async register(input) {
       const normalized = { ...input }

@@ -1,0 +1,90 @@
+name: Pipeline Bolsa Practicas
+
+# Disparador: cualquier push a la rama principal
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write # necesario para asumir el rol de AWS por OIDC (sin llaves)
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: bolsapracticas-backend
+  ECS_CLUSTER: bolsa-practicas-cluster
+  ECS_SERVICE: bolsa-practicas-tarea-service
+  TASK_FAMILY: bolsa-practicas-tarea
+
+jobs:
+  # Etapas 1 y 2: obtener el codigo y ejecutar las pruebas
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: backend
+        run: npm ci
+
+      - name: 2. Ejecutar pruebas automatizadas
+        working-directory: backend
+        run: npm test
+
+  # Etapas 3 y 4: construir la imagen y publicarla en ECR
+  construir-y-publicar:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Credenciales de AWS (rol por OIDC, sin llaves)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Iniciar sesion en ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: 3. Construir la imagen (etiqueta = id del commit)
+        run: docker build -f backend/Dockerfile -t "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" .
+
+      - name: 4. Publicar la imagen en ECR
+        run: docker push "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"
+
+  # Etapa 5: desplegar la imagen nueva en el servicio de ECS
+  desplegar:
+    needs: construir-y-publicar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Credenciales de AWS (rol por OIDC, sin llaves)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Registrar definicion de tarea con la imagen nueva
+        run: |
+          set -euo pipefail
+          REPO_URI=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" --query 'repositories[0].repositoryUri' --output text)
+          IMAGE="$REPO_URI:${{ github.sha }}"
+          aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition > td.json
+          jq --arg IMG "$IMAGE" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions[0].image = $IMG' td.json > nueva-td.json
+          aws ecs register-task-definition --cli-input-json file://nueva-td.json > /dev/null
+
+      - name: 5. Actualizar el servicio de ECS
+        run: aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$TASK_FAMILY" --force-new-deployment > /dev/null
+
+      - name: Esperar a que el servicio quede estable
+        run: aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"

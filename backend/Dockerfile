@@ -12,8 +12,10 @@ RUN npx --no-install prisma generate
 # Tools are kept in this separate image, not in the API runtime.
 FROM dependencies AS migration
 COPY fixtures/seed-data.json /app/fixtures/seed-data.json
+COPY backend/secrets ./secrets
+COPY backend/scripts/migrate.js ./scripts/migrate.js
 USER node
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node prisma/seed.js"]
+CMD ["node", "scripts/migrate.js"]
 
 FROM base AS production-dependencies
 COPY backend/package.json backend/package-lock.json ./
@@ -25,6 +27,7 @@ COPY --from=production-dependencies /app/backend/node_modules ./node_modules
 COPY --from=dependencies /app/backend/node_modules/.prisma ./node_modules/.prisma
 COPY backend/package.json ./package.json
 COPY backend/src ./src
+COPY backend/secrets ./secrets
 RUN mkdir -p storage && chown node:node storage
 USER node
 EXPOSE 3000

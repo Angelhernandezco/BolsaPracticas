@@ -1,0 +1,58 @@
+name: bolsa-practicas
+
+x-api-environment: &api-environment
+  JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
+
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: '3000'
+  TRUST_PROXY: '1'
+
+  FRONTEND_URL: ${FRONTEND_URL:?Falta FRONTEND_URL}
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
+
+  STORAGE_DRIVER: s3
+  STORAGE_LOCAL_DIR: storage
+  AWS_REGION: ${AWS_REGION:?Falta AWS_REGION}
+  SECRET_ID: ${SECRET_ID:?Falta SECRET_ID}
+  S3_BUCKET: ${S3_BUCKET:?Falta S3_BUCKET}
+
+  EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
+  EMAIL_PORT: ${EMAIL_PORT:-465}
+  EMAIL_USER: ${EMAIL_USER:-}
+  EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
+
+  ALLOW_DEMO_SEED: 'false'
+  SERVE_FRONTEND: 'false'
+
+services:
+  backend:
+    image: ${ECR_REGISTRY}/bolsapracticas-backend:${IMAGE_TAG}
+    environment: *api-environment
+    expose:
+      - '3000'
+    volumes:
+      - uploaded_files:/app/backend/storage
+    restart: unless-stopped
+
+  frontend:
+    image: ${ECR_REGISTRY}/bolsapracticas-frontend:${IMAGE_TAG}
+    ports:
+      - '80:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  migrate:
+    profiles:
+      - tools
+    image: ${ECR_REGISTRY}/bolsapracticas-migrate:${IMAGE_TAG}
+    environment: *api-environment
+    command:
+      - node
+      - scripts/migrate.js
+    restart: 'no'
+
+volumes:
+  uploaded_files:

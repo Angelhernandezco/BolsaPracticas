@@ -10,22 +10,28 @@ export function approvalNotifications({ prisma, mailer, clock, config }) {
         where: { userId },
         include: { approvalNotification: true },
       })
+
       if (!company) throw notFound()
+
       if (company.approvalStatus !== 'approved')
         throw new AppError(
           409,
           'NOT_APPROVED',
           'La empresa aún no está aprobada.',
         )
+
       const notification = company.approvalNotification
+
       if (!notification)
         throw new AppError(
           409,
           'NO_NOTIFICATION',
           'No hay una notificación de aprobación pendiente.',
         )
+
       const now = clock(),
         claimToken = randomUUID()
+
       const claimed = await prisma.approvalNotification.updateMany({
         where: {
           id: notification.id,
@@ -40,9 +46,12 @@ export function approvalNotifications({ prisma, mailer, clock, config }) {
           leaseUntil: new Date(now.getTime() + 60_000),
         },
       })
+
       if (!claimed.count) return
+
       try {
         const referenceDate = mazatlanDate(clock())
+
         await mailer.sendCompanyApproval({
           to: notification.recipient,
           companyName: company.name,
@@ -55,6 +64,7 @@ export function approvalNotifications({ prisma, mailer, clock, config }) {
           referenceDate,
           timezone: 'America/Mazatlan',
         })
+
         await prisma.approvalNotification.updateMany({
           where: { id: notification.id, claimToken },
           data: {

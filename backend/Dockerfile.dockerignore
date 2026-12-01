@@ -6,6 +6,10 @@
 !backend/prisma/**
 !backend/src/
 !backend/src/**
+!backend/secrets/
+!backend/secrets/**
+!backend/scripts/
+!backend/scripts/migrate.js
 !fixtures/
 !fixtures/seed-data.json
 **/.env*
