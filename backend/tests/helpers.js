@@ -5,13 +5,16 @@ import bcrypt from 'bcrypt'
 import { randomUUID } from 'node:crypto'
 import { loadConfig, assertTestDatabase } from '../src/config.js'
 import { createApp } from '../src/app.js'
-import { seed } from '../prisma/seed.js'
 assertTestDatabase(
   process.env.DATABASE_URL,
   'postgresql://localhost/bolsa_practicas',
 )
 export const prisma = new PrismaClient()
-await seed(prisma)
+for (const [id, name] of [[1, 'ESTUDIANTE'], [2, 'EMPRESA'], [3, 'ADMIN']]) {
+  await prisma.role.upsert({ where: { id }, update: {}, create: { id, name } })
+}
+const careerName = 'Ingeniería en Software'
+await prisma.career.upsert({ where: { name: careerName }, update: {}, create: { name: careerName } })
 after(() => prisma.$disconnect())
 export const password = 'TestPassword123!'
 export function setup() {
@@ -19,9 +22,6 @@ export function setup() {
   const outbox = []
   const config = loadConfig(process.env)
   const mailer = {
-    async sendCompanyApproval(message) {
-      outbox.push({ ...message, type: 'approval' })
-    },
     async sendVerification(message) {
       outbox.push(message)
     },
@@ -40,20 +40,14 @@ export function setup() {
 }
 export function registration(role = 'student', extra = {}) {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 10)
-  const rfcDate = new Date(
-    Date.UTC(2000, 0, 1 + (parseInt(suffix.slice(0, 6), 16) % 9000)),
-  )
-    .toISOString()
-    .slice(2, 10)
-    .replaceAll('-', '')
   return {
     role,
     name: role === 'student' ? 'Estudiante Prueba' : 'Empresa Prueba',
     email: `test-${suffix}@uas.edu`,
     password,
-    matricula: BigInt(`0x${suffix}`).toString(),
+    matricula: suffix,
     career: 'Ingeniería en Software',
-    rfc: `TST${rfcDate}${suffix.slice(-3).toUpperCase()}`,
+    rfc: `TST${String(parseInt(suffix.slice(0, 6), 16) % 1000000).padStart(6, '0')}${suffix.slice(-3).toUpperCase()}`,
     giro: 'Tecnología',
     address: 'Calle de pruebas 123',
     ...extra,
