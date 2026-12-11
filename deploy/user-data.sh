@@ -20,7 +20,7 @@ fi
 echo "Versión de aplicación: $IMAGE_TAG"
 
 SSM_PARAMETER="/bolsapracticas/prod/env"
-DB_SECRET_ID="bolsapracticas/keys/rds"
+SECRET_ID="bolsapracticas/keys/rds"
 
 echo "=== Iniciando BolsaPracticas ==="
 
@@ -59,7 +59,7 @@ chmod 600 .env.prod
 # El código de la aplicación agrega sslmode=require para PostgreSQL.
 sed -i '/^SECRET_ID=/d' .env.prod
 
-printf 'SECRET_ID=%s\n' "$DB_SECRET_ID" >> .env.prod
+printf 'SECRET_ID=%s\n' "$SECRET_ID" >> .env.prod
 
 chmod 600 .env.prod
 
