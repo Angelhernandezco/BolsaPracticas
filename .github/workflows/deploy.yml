@@ -1,4 +1,4 @@
-name: Pipeline Bolsa Practicas
+﻿name: Pipeline Bolsa Practicas
 
 # Disparador: cualquier push a la rama principal
 on:
@@ -9,12 +9,16 @@ permissions:
   id-token: write # necesario para asumir el rol de AWS por OIDC (sin llaves)
   contents: read
 
+# Evita dos despliegues al mismo tiempo (solo se permite un instance refresh activo)
+concurrency:
+  group: produccion
+  cancel-in-progress: false
+
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: bolsapracticas-backend
-  ECS_CLUSTER: bolsa-practicas-cluster
-  ECS_SERVICE: bolsa-practicas-tarea-service
-  TASK_FAMILY: bolsa-practicas-tarea
+  ECR_FRONTEND_REPOSITORY: bolsapracticas-frontend
+  ASG_NAME: asg-bolsapracticas # cambia por el nombre real de tu ASG
 
 jobs:
   # Etapas 1 y 2: obtener el codigo y ejecutar las pruebas
@@ -57,34 +61,121 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: 3. Construir la imagen (etiqueta = id del commit)
-        run: docker build -f backend/Dockerfile -t "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" .
+      - name: Construir y publicar backend y frontend
+        run: |
+          set -euo pipefail
 
-      - name: 4. Publicar la imagen en ECR
-        run: docker push "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"
+          REGISTRY="${{ steps.ecr.outputs.registry }}"
+          TAG="${{ github.sha }}"
 
-  # Etapa 5: desplegar la imagen nueva en el servicio de ECS
+          docker build -f backend/Dockerfile \
+            -t "$REGISTRY/$ECR_REPOSITORY:$TAG" .
+
+          docker build -f frontend/Dockerfile \
+            -t "$REGISTRY/$ECR_FRONTEND_REPOSITORY:$TAG" .
+
+          docker push "$REGISTRY/$ECR_REPOSITORY:$TAG"
+          docker push "$REGISTRY/$ECR_FRONTEND_REPOSITORY:$TAG"
+
+          echo "Verificando publicación de imágenes..."
+
+          aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" >/dev/null
+
+          aws ecr describe-images \
+            --repository-name "$ECR_FRONTEND_REPOSITORY" \
+            --image-ids imageTag="$TAG" >/dev/null
+
+          echo "Las dos imágenes están disponibles en ECR."
+
+  # Etapa 5: reemplazar las instancias del ASG con la version nueva
   desplegar:
     needs: construir-y-publicar
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
       - name: Credenciales de AWS (rol por OIDC, sin llaves)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Registrar definicion de tarea con la imagen nueva
+      - name: Crear version nueva de la plantilla de lanzamiento
+        id: lt
         run: |
           set -euo pipefail
-          REPO_URI=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" --query 'repositories[0].repositoryUri' --output text)
-          IMAGE="$REPO_URI:${{ github.sha }}"
-          aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition > td.json
-          jq --arg IMG "$IMAGE" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions[0].image = $IMG' td.json > nueva-td.json
-          aws ecs register-task-definition --cli-input-json file://nueva-td.json > /dev/null
+          read -r LT_ID LT_VERSION < <(aws autoscaling describe-auto-scaling-groups \
+            --auto-scaling-group-names "$ASG_NAME" \
+            --query 'AutoScalingGroups[0].LaunchTemplate.[LaunchTemplateId,Version]' \
+            --output text)
 
-      - name: 5. Actualizar el servicio de ECS
-        run: aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$TASK_FAMILY" --force-new-deployment > /dev/null
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
 
-      - name: Esperar a que el servicio quede estable
-        run: aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+          sed -e "s|__REGION__|$AWS_REGION|" \
+              -e "s|__REGISTRY__|$REGISTRY|" \
+              -e "s|__TAG__|${{ github.sha }}|" \
+              deploy/user-data.sh > user-data.sh
+
+          NEW_VERSION=$(aws ec2 create-launch-template-version \
+            --launch-template-id "$LT_ID" \
+            --source-version "$LT_VERSION" \
+            --version-description "${{ github.sha }}" \
+            --launch-template-data "{\"UserData\":\"$(base64 -w0 user-data.sh)\"}" \
+            --query 'LaunchTemplateVersion.VersionNumber' --output text)
+
+          echo "id=$LT_ID" >> "$GITHUB_OUTPUT"
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 5. Iniciar el reemplazo de instancias (instance refresh)
+        id: refresh
+        run: |
+          set -euo pipefail
+          REFRESH_ID=$(aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name "$ASG_NAME" \
+            --desired-configuration '{"LaunchTemplate":{"LaunchTemplateId":"${{ steps.lt.outputs.id }}","Version":"${{ steps.lt.outputs.version }}"}}' \
+            --preferences '{"MinHealthyPercentage":100,"MaxHealthyPercentage":150,"InstanceWarmup":120,"AutoRollback":true}' \
+            --query InstanceRefreshId --output text)
+          echo "id=$REFRESH_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Esperar a que termine el reemplazo
+        run: |
+          while true; do
+            STATUS=$(aws autoscaling describe-instance-refreshes \
+              --auto-scaling-group-name "$ASG_NAME" \
+              --instance-refresh-ids "${{ steps.refresh.outputs.id }}" \
+              --query 'InstanceRefreshes[0].Status' --output text)
+            echo "Estado: $STATUS"
+            case "$STATUS" in
+              Successful) exit 0 ;;
+              Failed|Cancelled|RollbackSuccessful|RollbackFailed) exit 1 ;;
+            esac
+            sleep 20
+          done
+
+      - name: Revertir si el despliegue se atoro
+        if: (failure() || cancelled()) && steps.refresh.outputs.id != ''
+        run: aws autoscaling rollback-instance-refresh --auto-scaling-group-name "$ASG_NAME" || true
+
+  registrar-version:
+    needs: desplegar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Credenciales de AWS (rol por OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Guardar SHA de la imagen desplegada
+        run: |
+          aws ssm put-parameter \
+            --name "/bolsapracticas/production/image-tag" \
+            --description "Version desplegada de BolsaPracticas" \
+            --type "String" \
+            --value "${{ github.sha }}" \
+            --overwrite

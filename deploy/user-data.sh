@@ -1,4 +1,3 @@
-
 #!/bin/bash
 set -Eeuo pipefail
 umask 077
@@ -9,39 +8,30 @@ umask 077
 
 AWS_REGION="us-east-1"
 APP_DIR="/opt/bolsapracticas"
-IMAGE_TAG="v2.0"
+IMAGE_TAG_PARAMETER="/bolsapracticas/production/image-tag"
 
-COMPOSE_S3="s3://bolsa-practicas-los-ingenieritos/bootstrap/docker-compose-v2.39.4-linux-x86_64"
+IMAGE_TAG="__TAG__"
+
+if [[ -z "$IMAGE_TAG" || "$IMAGE_TAG" == "None" ]]; then
+  echo "ERROR: No se pudo recuperar la versión de la aplicación"
+  exit 1
+fi
+
+echo "Versión de aplicación: $IMAGE_TAG"
+
 SSM_PARAMETER="/bolsapracticas/prod/env"
+DB_SECRET_ID="bolsapracticas/keys/rds"
 
 echo "=== Iniciando BolsaPracticas ==="
 
 # ==========================================
 # 1. INSTALAR DOCKER
 # ==========================================
-
-sudo dnf update -y
-sudo dnf install -y docker
-
-sudo systemctl enable --now docker
-sudo usermod -aG docker ec2-user
+systemctl enable --now docker
 
 docker --version
-
-# ==========================================
-# 2. INSTALAR DOCKER COMPOSE DESDE S3
-# ==========================================
-
-sudo mkdir -p /usr/local/lib/docker/cli-plugins
-
-aws s3 cp \
-  "$COMPOSE_S3" \
-  /usr/local/lib/docker/cli-plugins/docker-compose \
-  --region "$AWS_REGION"
-
-chmod 755 /usr/local/lib/docker/cli-plugins/docker-compose
-
 docker compose version
+
 
 # ==========================================
 # 3. CREAR DIRECTORIO DEL PROYECTO
@@ -63,6 +53,16 @@ aws ssm get-parameter \
 
 chmod 600 .env.prod
 
+
+
+# Backend y migraciones obtienen la URL desde Secrets Manager.
+# El código de la aplicación agrega sslmode=require para PostgreSQL.
+sed -i '/^SECRET_ID=/d' .env.prod
+
+printf 'SECRET_ID=%s\n' "$DB_SECRET_ID" >> .env.prod
+
+chmod 600 .env.prod
+
 # ==========================================
 # 5. CONFIGURAR ECR
 # ==========================================
@@ -74,6 +74,7 @@ ACCOUNT_ID=$(aws sts get-caller-identity \
 
 REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
+printf 'AWS_REGION=%s\n' "$AWS_REGION" >> .env.prod
 printf '\nECR_REGISTRY=%s\n' "$REGISTRY" >> .env.prod
 printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env.prod
 
@@ -82,10 +83,10 @@ printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env.prod
 # ==========================================
 
 cat << 'EOF' > compose.prod.yaml
+
 name: bolsa-practicas
 
 x-api-environment: &api-environment
-  DATABASE_URL: ${DATABASE_URL:?Falta DATABASE_URL}
   JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
 
   NODE_ENV: production
@@ -94,12 +95,12 @@ x-api-environment: &api-environment
   TRUST_PROXY: '1'
 
   FRONTEND_URL: ${FRONTEND_URL:?Falta FRONTEND_URL}
-  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
 
-  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
-  STORAGE_LOCAL_DIR: storage
-  AWS_REGION: ${AWS_REGION:-us-east-1}
-  S3_BUCKET: ${S3_BUCKET:-}
+  STORAGE_DRIVER: s3
+  AWS_REGION: ${AWS_REGION:?Falta AWS_REGION}
+  SECRET_ID: ${SECRET_ID:?Falta SECRET_ID}
+  S3_BUCKET: ${S3_BUCKET:?Falta S3_BUCKET}
 
   EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
   EMAIL_PORT: ${EMAIL_PORT:-465}
@@ -116,21 +117,24 @@ services:
     environment: *api-environment
     expose:
       - '3000'
-    volumes:
-      - uploaded_files:/app/backend/storage
     restart: unless-stopped
 
   frontend:
     image: ${ECR_REGISTRY}/bolsapracticas-frontend:${IMAGE_TAG}
     ports:
-      - '8080:80'
+      - '80:80'
     depends_on:
-      backend:
-        condition: service_healthy
+      - backend
     restart: unless-stopped
 
-volumes:
-  uploaded_files:
+  migrate:
+    profiles:
+      - tools
+    image: ${ECR_REGISTRY}/bolsapracticas-migrate:${IMAGE_TAG}
+    environment: *api-environment
+    command: [node, scripts/migrate.js]
+    restart: 'no'
+
 
 EOF
 
@@ -161,13 +165,13 @@ echo "Autenticacion ECR correcta"
 # 9. DESCARGAR IMAGENES
 # ==========================================
 
+
 docker compose \
   --env-file .env.prod \
   -f compose.prod.yaml \
   pull backend frontend
 
 echo "Imagenes descargadas"
-
 # ==========================================
 # 10. INICIAR CONTENEDORES
 # ==========================================
@@ -195,9 +199,9 @@ echo "Verificando BolsaPracticas..."
 for i in $(seq 1 30); do
 
   if curl -fsS \
-    http://127.0.0.1:8080/healthz >/dev/null \
+    http://127.0.0.1/healthz >/dev/null \
     && curl -fsS \
-    http://127.0.0.1:8080/api/health >/dev/null; then
+    http://127.0.0.1/api/health >/dev/null; then
 
     echo "BolsaPracticas funcionando correctamente"
     exit 0
