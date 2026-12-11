@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node --env-file=.env src/server.js",
-    "test": "node --env-file=.env.test --test --test-concurrency=1 tests/*.test.js",
+    "test": "node --test tests/rfc.test.cjs",
+    "test:db": "node --env-file=.env.test --test --test-concurrency=1 tests/*.test.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "node --env-file=.env prisma/seed.js",
