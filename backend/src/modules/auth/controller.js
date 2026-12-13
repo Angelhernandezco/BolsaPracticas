@@ -27,8 +27,20 @@ export function createAuthController(ctx, service) {
       }
       await sendSession(res, user, 201, { verificationEmailSent })
     },
-    resend: async (req, res) =>
-      res.json(await email.requestVerification(req.user.id)),
+    resend: async (req, res) => {
+      try {
+        return res.json(await email.requestVerification(req.user.id))
+      } catch (error) {
+        console.error('[auth] Error al reenviar verificación', {
+          name: error.name || 'Error',
+          code: error.code || error.responseCode || 'UNKNOWN',
+          command: error.command,
+          message: error.message || 'Sin mensaje',
+          stack: error.stack,
+        })
+        throw error
+      }
+    },
     verify: async (req, res) =>
       res.json(await email.verifyEmail(req.body?.token, req.user?.id)),
     login: async (req, res) => sendSession(res, await service.login(req.body)),

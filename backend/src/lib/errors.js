@@ -44,7 +44,13 @@ export function errorHandler(error, _req, res, _next) {
     return res
       .status(error.status)
       .json({ code: error.code || 'ERROR', message: error.message })
-  console.error('Error de servidor:', error.code || error.name || 'Error')
+  console.error('[http] Error no controlado', {
+    name: error.name || 'Error',
+    code: error.code || error.responseCode || 'UNKNOWN',
+    command: error.command,
+    message: error.message || 'Sin mensaje',
+    stack: error.stack,
+  })
   res.status(500).json({
     code: 'INTERNAL',
     message: 'No pudimos completar la operación. Inténtalo nuevamente.',
