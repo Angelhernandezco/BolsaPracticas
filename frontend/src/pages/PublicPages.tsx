@@ -401,19 +401,6 @@ export function OpportunityDetailPage() {
     <section className="section page-section">
       <div className="container detail-layout">
         <div>
-          <Link
-            className="back-link"
-            to={
-              fromApplications
-                ? '/estudiante/postulaciones'
-                : '/estudiante/convocatorias'
-            }
-          >
-            ←{' '}
-            {fromApplications
-              ? 'Volver a postulaciones'
-              : 'Volver a convocatorias'}
-          </Link>
           <Card className="detail-main">
             <div className="detail-company">
               <Avatar
