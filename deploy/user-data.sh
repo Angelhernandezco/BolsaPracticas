@@ -21,7 +21,7 @@ echo "Versión de aplicación: $IMAGE_TAG"
 
 SSM_PARAMETER="/bolsapracticas/prod/env"
 SECRET_ID="bolsapracticas/keys/rds"
-SECRET_EMAIL_ID="bolsapracticas/keys/email"
+SECRET_EMAIL_ID="bolsapracticas/keys/smtp"
 SECRET_JWT_ID="bolsapracticas/keys/jwt"
 
 echo "=== Iniciando BolsaPracticas ==="
