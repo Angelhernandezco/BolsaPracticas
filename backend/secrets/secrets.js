@@ -53,10 +53,10 @@ export async function resolveRuntimeSecrets(env = process.env) {
     ...env,
     DATABASE_URL: `postgresql://${encodeURIComponent(db.username)}:${encodeURIComponent(db.password)}@${db.host}:${db.port || 5432}/${encodeURIComponent(db.dbname || 'bd_bolsa_practicas')}?sslmode=require`,
     JWT_SECRET: jwtSecret,
-    EMAIL_HOST: email.host,
-    EMAIL_PORT: String(email.port || 465),
-    EMAIL_USER: email.user || email.username,
-    EMAIL_PASSWORD: email.password,
+    EMAIL_HOST: email.host || email.EMAIL_HOST || email.EMAIL_SERVER_HOST,
+    EMAIL_PORT: String(email.port || email.EMAIL_PORT || email.EMAIL_SERVER_PORT || 465),
+    EMAIL_USER: email.user || email.username || email.EMAIL_USER || email.EMAIL_SERVER_USER,
+    EMAIL_PASSWORD: email.password || email.EMAIL_PASSWORD || email.EMAIL_SERVER_PASSWORD,
   }
 }
 
