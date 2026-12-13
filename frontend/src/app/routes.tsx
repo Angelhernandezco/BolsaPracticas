@@ -84,9 +84,7 @@ function AccessResolver() {
         <QueryError message={sessionError} onRetry={retrySession} />
       </div>
     )
-  return (
-    <Navigate to={user ? destinationFor(user) : '/iniciar-sesion'} replace />
-  )
+  return <Navigate to={user ? destinationFor(user) : '/'} replace />
 }
 
 function AccessDenied() {
