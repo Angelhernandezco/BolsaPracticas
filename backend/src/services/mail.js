@@ -1,5 +1,16 @@
 import nodemailer from 'nodemailer'
 
+function logSmtpError(operation, error, config) {
+  console.error('[mail] Error SMTP', {
+    operation,
+    host: config.emailHost,
+    port: config.emailPort,
+    code: error?.code || error?.responseCode || 'UNKNOWN',
+    command: error?.command,
+    message: error?.message || 'Error SMTP sin detalle',
+  })
+}
+
 export function renderCompanyApprovalEmail(message) {
   const {
     to,
@@ -46,7 +57,15 @@ export function createMailer(config) {
     socketTimeout: 20000,
   })
   return {
-    verify: () => transport.verify(),
+    async verify() {
+      try {
+        await transport.verify()
+        console.info('[mail] Conexi?n SMTP verificada', { host: config.emailHost, port: config.emailPort })
+      } catch (error) {
+        logSmtpError('verify', error, config)
+        throw error
+      }
+    },
     async sendCompanyApproval(message) {
       if (!config.emailUser || !config.emailPassword)
         throw new Error('SMTP_NOT_CONFIGURED')
