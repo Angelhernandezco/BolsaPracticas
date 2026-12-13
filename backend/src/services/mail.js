@@ -56,6 +56,16 @@ export function createMailer(config) {
     connectionTimeout: 15000,
     socketTimeout: 20000,
   })
+  async function sendMail(operation, message) {
+    try {
+      const result = await transport.sendMail(message)
+      console.info('[mail] Correo aceptado por SMTP', { operation, messageId: result.messageId })
+      return result
+    } catch (error) {
+      logSmtpError(operation, error, config)
+      throw error
+    }
+  }
   return {
     async verify() {
       try {
@@ -69,7 +79,7 @@ export function createMailer(config) {
     async sendCompanyApproval(message) {
       if (!config.emailUser || !config.emailPassword)
         throw new Error('SMTP_NOT_CONFIGURED')
-      await transport.sendMail({
+      await sendMail('sendCompanyApproval', {
         ...renderCompanyApprovalEmail(message),
         from: { name: 'Bolsa Prácticas', address: config.emailUser },
       })
@@ -78,7 +88,7 @@ export function createMailer(config) {
     async sendVerification({ to, url }) {
       if (!config.emailUser || !config.emailPassword)
         throw new Error('SMTP_NOT_CONFIGURED')
-      await transport.sendMail({
+      await sendMail('sendCompanyApproval', {
         from: { name: 'Bolsa Prácticas', address: config.emailUser },
         to,
         subject: 'Verifica tu correo — Bolsa Prácticas',
