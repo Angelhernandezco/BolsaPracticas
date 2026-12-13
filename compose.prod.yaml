@@ -1,8 +1,6 @@
 name: bolsa-practicas
 
 x-api-environment: &api-environment
-  JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
-
   NODE_ENV: production
   HOST: 0.0.0.0
   PORT: '3000'
@@ -15,12 +13,9 @@ x-api-environment: &api-environment
   STORAGE_LOCAL_DIR: storage
   AWS_REGION: ${AWS_REGION:?Falta AWS_REGION}
   SECRET_ID: ${SECRET_ID:?Falta SECRET_ID}
+  SECRET_EMAIL_ID: ${SECRET_EMAIL_ID:?Falta SECRET_EMAIL_ID}
+  SECRET_JWT_ID: ${SECRET_JWT_ID:?Falta SECRET_JWT_ID}
   S3_BUCKET: ${S3_BUCKET:?Falta S3_BUCKET}
-
-  EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
-  EMAIL_PORT: ${EMAIL_PORT:-465}
-  EMAIL_USER: ${EMAIL_USER:-}
-  EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
 
   ALLOW_DEMO_SEED: 'false'
   SERVE_FRONTEND: 'false'

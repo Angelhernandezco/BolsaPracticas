@@ -21,6 +21,8 @@ echo "Versión de aplicación: $IMAGE_TAG"
 
 SSM_PARAMETER="/bolsapracticas/prod/env"
 SECRET_ID="bolsapracticas/keys/rds"
+SECRET_EMAIL_ID="bolsapracticas/keys/email"
+SECRET_JWT_ID="bolsapracticas/keys/jwt"
 
 echo "=== Iniciando BolsaPracticas ==="
 
@@ -60,6 +62,9 @@ chmod 600 .env.prod
 sed -i '/^SECRET_ID=/d' .env.prod
 
 printf 'SECRET_ID=%s\n' "$SECRET_ID" >> .env.prod
+sed -i '/^SECRET_EMAIL_ID=/d; /^SECRET_JWT_ID=/d' .env.prod
+printf 'SECRET_EMAIL_ID=%s\n' "$SECRET_EMAIL_ID" >> .env.prod
+printf 'SECRET_JWT_ID=%s\n' "$SECRET_JWT_ID" >> .env.prod
 
 chmod 600 .env.prod
 
@@ -87,8 +92,6 @@ cat << 'EOF' > compose.prod.yaml
 name: bolsa-practicas
 
 x-api-environment: &api-environment
-  JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
-
   NODE_ENV: production
   HOST: 0.0.0.0
   PORT: '3000'
@@ -100,12 +103,9 @@ x-api-environment: &api-environment
   STORAGE_DRIVER: s3
   AWS_REGION: ${AWS_REGION:?Falta AWS_REGION}
   SECRET_ID: ${SECRET_ID:?Falta SECRET_ID}
+  SECRET_EMAIL_ID: ${SECRET_EMAIL_ID:?Falta SECRET_EMAIL_ID}
+  SECRET_JWT_ID: ${SECRET_JWT_ID:?Falta SECRET_JWT_ID}
   S3_BUCKET: ${S3_BUCKET:?Falta S3_BUCKET}
-
-  EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
-  EMAIL_PORT: ${EMAIL_PORT:-465}
-  EMAIL_USER: ${EMAIL_USER:-}
-  EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
 
   ALLOW_DEMO_SEED: 'false'
   SERVE_FRONTEND: 'false'

@@ -1,10 +1,11 @@
 import { PrismaClient } from '@prisma/client'
 import { createApp } from './app.js'
 import { loadConfig } from './config.js'
-import { resolveDatabaseUrl } from '../secrets/secrets.js'
+import { resolveRuntimeSecrets } from '../secrets/secrets.js'
 
-const databaseUrl = await resolveDatabaseUrl()
-const config = loadConfig({ ...process.env, DATABASE_URL: databaseUrl })
+const runtimeEnv = await resolveRuntimeSecrets()
+const databaseUrl = runtimeEnv.DATABASE_URL
+const config = loadConfig(runtimeEnv)
 const prisma = new PrismaClient({
   datasources: { db: { url: databaseUrl } },
 })

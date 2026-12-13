@@ -1,7 +1,6 @@
 import { AgreementSummary } from '../components/AgreementBadge'
 import { agreementDates } from '../lib/agreements'
 import {
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Clock3,
@@ -87,9 +86,6 @@ export function LoginPage() {
   return (
     <div className="auth-page">
       <div className="auth-brand">
-        <Link to="/" className="back-link">
-          <ArrowLeft /> Volver al inicio
-        </Link>
         <div className="auth-brand-content">
           <Logo />
           <Title>

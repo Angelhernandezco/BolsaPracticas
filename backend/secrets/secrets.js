@@ -29,6 +29,37 @@ export async function getDatabaseUrl(env = process.env) {
   return `postgresql://${user}:${password}@${secret.host}:${secret.port || 5432}/${database}?sslmode=require`
 }
 
+export async function getJsonSecret(secretId, env = process.env) {
+  if (!env.AWS_REGION || !secretId)
+    throw new Error('Configura AWS_REGION y el identificador del secreto.')
+  const client = new SecretsManagerClient({ region: env.AWS_REGION })
+  const response = await client.send(new GetSecretValueCommand({ SecretId: secretId }))
+  return JSON.parse(response.SecretString)
+}
+
+export async function resolveRuntimeSecrets(env = process.env) {
+  if (env.NODE_ENV !== 'production') return env
+  const jwtId = env.SECRET_JWT_ID || env.JWT_SECRET_ID
+  if (!env.SECRET_ID || !env.SECRET_EMAIL_ID || !jwtId)
+    throw new Error('En producción configura SECRET_ID, SECRET_EMAIL_ID y SECRET_JWT_ID.')
+  const [db, email, jwt] = await Promise.all([
+    getJsonSecret(env.SECRET_ID, env),
+    getJsonSecret(env.SECRET_EMAIL_ID, env),
+    getJsonSecret(jwtId, env),
+  ])
+  const jwtSecret = typeof jwt === 'string' ? jwt : jwt.jwtSecret || jwt.JWT_SECRET || jwt.secret
+  if (!jwtSecret) throw new Error('El secreto JWT debe ser una cadena o contener jwtSecret.')
+  return {
+    ...env,
+    DATABASE_URL: `postgresql://${encodeURIComponent(db.username)}:${encodeURIComponent(db.password)}@${db.host}:${db.port || 5432}/${encodeURIComponent(db.dbname || 'bd_bolsa_practicas')}?sslmode=require`,
+    JWT_SECRET: jwtSecret,
+    EMAIL_HOST: email.host,
+    EMAIL_PORT: String(email.port || 465),
+    EMAIL_USER: email.user || email.username,
+    EMAIL_PASSWORD: email.password,
+  }
+}
+
 export async function resolveDatabaseUrl(env = process.env) {
   if (env.SECRET_ID) return getDatabaseUrl(env)
   if (env.NODE_ENV === 'production')
